@@ -19,11 +19,12 @@ sui-exporter -grpc mainnet.sui.rpcpool.com:443 -addr :9030
 | `-grpc` | (required) | Sui gRPC address as `host:port` |
 | `-grpc-tls` | `true` | Use TLS. Set `false` for a plaintext node port such as `127.0.0.1:9000` |
 | `-grpc-token` | | Optional `x-token` header for token-protected endpoints |
+| `-grpc-token-file` | | File that holds the `x-token`. Use it in place of `-grpc-token` to keep the token out of the process arguments |
 | `-addr` | `:8080` | Listen address for `/metrics` |
 | `-frequency` | `120` | Seconds between updates |
 | `-timeout` | `10` | gRPC timeout in seconds |
 
-To run it as a service, put it in a systemd unit:
+To run it as a service, put it in a systemd unit. `LoadCredential=` passes the token file to the service, so the token is not in the unit file or the process arguments. Omit both token lines for an endpoint that needs no token.
 
 ```
 [Unit]
@@ -31,7 +32,8 @@ Description=Simple SUI prometheus exporter
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/sui-exporter -grpc mainnet.sui.rpcpool.com:443
+LoadCredential=grpc-token:/etc/sui-exporter/grpc-token
+ExecStart=/usr/local/bin/sui-exporter -grpc mainnet.sui.rpcpool.com:443 -grpc-token-file ${CREDENTIALS_DIRECTORY}/grpc-token
 KillMode=process
 Restart=always
 RestartSec=5
