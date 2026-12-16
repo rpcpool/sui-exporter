@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -20,12 +21,13 @@ import (
 	"github.com/rpcpool/sui-exporter/internal/suirpc"
 )
 
-const exporterVersion = "0.2.0"
+const exporterVersion = "0.3.0"
 
 var (
 	grpcAddr          = flag.String("grpc", "", "Sui gRPC address as host:port, e.g. mainnet.sui.rpcpool.com:443")
 	grpcTLS           = flag.Bool("grpc-tls", true, "Use TLS for the gRPC connection")
 	grpcToken         = flag.String("grpc-token", "", "Optional x-token header sent with every gRPC call")
+	grpcTokenFile     = flag.String("grpc-token-file", "", "File that holds the x-token; keeps the token out of the process arguments")
 	addr              = flag.String("addr", ":8080", "Listen address")
 	validatorMetrics  = flag.Bool("export-validator-metrics", true, "Export validator metrics")
 	checkpointMetrics = flag.Bool("export-checkpoint-metrics", true, "Export checkpoint metrics")
@@ -48,7 +50,12 @@ func main() {
 		log.Fatal("Please specify -grpc")
 	}
 
-	conn, err := dial(*grpcAddr, *grpcTLS, *grpcToken)
+	token, err := resolveToken(*grpcToken, *grpcTokenFile)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	conn, err := dial(*grpcAddr, *grpcTLS, token)
 	if err != nil {
 		log.Fatalf("Failed to create gRPC client for %s: %v", *grpcAddr, err)
 	}
@@ -69,6 +76,25 @@ func main() {
 
 	http.Handle("/metrics", promhttp.Handler())
 	log.Fatal(http.ListenAndServe(*addr, nil))
+}
+
+// resolveToken returns the token from the flag or from the file, never both.
+func resolveToken(token, path string) (string, error) {
+	if path == "" {
+		return token, nil
+	}
+	if token != "" {
+		return "", fmt.Errorf("set only one of -grpc-token and -grpc-token-file")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read -grpc-token-file: %w", err)
+	}
+	t := strings.TrimSpace(string(b))
+	if t == "" {
+		return "", fmt.Errorf("-grpc-token-file %s is empty", path)
+	}
+	return t, nil
 }
 
 func dial(target string, useTLS bool, token string) (*grpc.ClientConn, error) {
